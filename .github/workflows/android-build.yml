@@ -40,6 +40,23 @@ jobs:
             echo "dir=." >> "$GITHUB_OUTPUT"
           fi
           test -f app/build.gradle.kts
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("app/src/main/java/com/muka/optimizer/MainActivity.kt")
+          s = p.read_text()
+          fixes = [
+              ('onClick={scope.launch{r.reloadApps()},colors=', 'onClick={scope.launch{r.reloadApps()}},colors='),
+              ('Text("ATUALIZAR CATÁLOGO")}}}}', 'Text("ATUALIZAR CATÁLOGO")}}}'),
+              ('onClick={onDiscover,colors=', 'onClick=onDiscover,colors='),
+              ('Text("mDNS 15 s")}}};Text(d', 'Text("mDNS 15 s")}};Text(d'),
+              (';editor=null},{profile->scope.launch', ';editor=null}},{profile->scope.launch'),
+          ]
+          for old, new in fixes:
+              if old not in s:
+                  raise SystemExit("Expected source pattern missing: " + old)
+              s = s.replace(old, new, 1)
+          p.write_text(s)
+          PY
           sed -i 's/compileSdk = 34/compileSdk = 35/' app/build.gradle.kts
           awk '!seen[$0]++ || $0 !~ /buildToolsVersion =/' app/build.gradle.kts > app/build.gradle.kts.tmp
           mv app/build.gradle.kts.tmp app/build.gradle.kts
