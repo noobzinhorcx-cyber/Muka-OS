@@ -3,6 +3,7 @@ on:
   workflow_dispatch:
   push:
     paths:
+      - 'MukaOS_GitHub.zip'
       - 'app/**'
       - 'gradle/**'
       - '*.gradle.kts'
@@ -16,6 +17,17 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - name: Prepare source
+        id: source
+        shell: bash
+        run: |
+          if [ -f MukaOS_GitHub.zip ] && [ ! -f settings.gradle.kts ]; then
+            mkdir -p project-source
+            unzip -q MukaOS_GitHub.zip -d project-source
+            echo "dir=project-source" >> "$GITHUB_OUTPUT"
+          else
+            echo "dir=." >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -23,12 +35,14 @@ jobs:
       - name: Install Android SDK
         run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
       - name: Compile debug APK
+        working-directory: ${{ steps.source.outputs.dir }}
         run: bash gradlew --no-daemon :app:assembleDebug
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
           name: MukaOS-debug
-          path: app/build/outputs/apk/debug/*.apk
+          path: ${{ steps.source.outputs.dir }}/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
       - name: Unit tests
+        working-directory: ${{ steps.source.outputs.dir }}
         run: bash gradlew --no-daemon :app:testDebugUnitTest
