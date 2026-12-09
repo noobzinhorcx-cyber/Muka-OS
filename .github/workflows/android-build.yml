@@ -2,7 +2,10 @@ name: Build Android APK
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     paths:
+      - '.github/workflows/android-build.yml'
+      - 'MukaOS.zip'
       - 'MukaOS_GitHub.zip'
       - 'app/**'
       - 'gradle/**'
@@ -14,29 +17,45 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Prepare source
         id: source
         shell: bash
         run: |
-          if [ -f MukaOS_GitHub.zip ] && [ ! -f settings.gradle.kts ]; then
+          if [ ! -f settings.gradle.kts ]; then
+            if [ -f MukaOS_GitHub.zip ]; then
+              archive=MukaOS_GitHub.zip
+            else
+              archive=MukaOS.zip
+            fi
             mkdir -p project-source
-            unzip -q MukaOS_GitHub.zip -d project-source
+            unzip -q "$archive" -d project-source -x 'tools/*' 'Muka_OS_Mega_Prompt_Codex.txt'
+            cd project-source
             echo "dir=project-source" >> "$GITHUB_OUTPUT"
           else
             echo "dir=." >> "$GITHUB_OUTPUT"
           fi
+          test -f app/build.gradle.kts
+          sed -i 's/compileSdk = 34/compileSdk = 35/' app/build.gradle.kts
+          awk '!seen[$0]++ || $0 !~ /buildToolsVersion =/' app/build.gradle.kts > app/build.gradle.kts.tmp
+          mv app/build.gradle.kts.tmp app/build.gradle.kts
+          sed -i 's/^-*org.gradle.jvmargs=.*/org.gradle.jvmargs=-Xmx2048m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8/;s/^org.gradle.workers.max=.*/org.gradle.workers.max=2/' gradle.properties
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
       - name: Install Android SDK
         run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
       - name: Compile debug APK
         working-directory: ${{ steps.source.outputs.dir }}
-        run: bash gradlew --no-daemon :app:assembleDebug
+        run: gradle --no-daemon :app:assembleDebug
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
@@ -45,4 +64,4 @@ jobs:
           if-no-files-found: error
       - name: Unit tests
         working-directory: ${{ steps.source.outputs.dir }}
-        run: bash gradlew --no-daemon :app:testDebugUnitTest
+        run: gradle --no-daemon :app:testDebugUnitTest
